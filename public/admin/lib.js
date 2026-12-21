@@ -128,3 +128,58 @@ export function thumb(media, cls = 'thumb') {
   if (media.type === 'text') return h('div', { class: cls }, media.title ?? 'Text');
   return h('div', { class: cls }, TYPE_LABEL[media.type] ?? media.type);
 }
+
+// A 16:9 picture of a library item, for the TV wall, channel covers and the playlist strip.
+export function frame(media, { empty = 'Nothing playing', label } = {}) {
+  const box = h('div', { class: 'frame' });
+  if (!media) box.append(h('div', { class: 'frame-empty' }, empty));
+  else if (media.thumb) box.append(h('img', { src: media.thumb, alt: '', loading: 'lazy' }));
+  else box.append(h('div', { class: 'frame-text' }, media.type === 'text' ? (media.title ?? media.name) : media.name, media.type !== 'text' && h('small', {}, TYPE_LABEL[media.type] ?? media.type)));
+  if (label) box.append(h('span', { class: 'frame-tag' }, label));
+  return box;
+}
+
+export function status(kind, text) {
+  return h('span', { class: `st st-${kind}` }, h('b', { 'aria-hidden': 'true' }), text);
+}
+
+// In-app replacements for the browser's confirm() and prompt(), so they match the app,
+// name the thing, and put the verb on the button. The safe choice has the focus.
+export function askConfirm(message) {
+  const verb = message.split(/\s/)[0] || 'OK';
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (ok) => { if (!done) { done = true; resolve(ok); } };
+    const { close } = openDialog(message.split('?')[0] + '?', (closeDlg) => {
+      const rest = message.slice(message.indexOf('?') + 1).trim();
+      const cancel = h('button', { type: 'button', onclick: () => { finish(false); closeDlg(); } }, 'Cancel');
+      setTimeout(() => cancel.focus(), 0);
+      return [rest && h('p', { class: 'muted' }, rest),
+        h('div', { class: 'dialog-foot' }, cancel,
+          h('button', { type: 'button', class: 'danger', onclick: () => { finish(true); closeDlg(); } }, verb))];
+    });
+    const dlg = document.querySelector('dialog:last-of-type');
+    dlg?.addEventListener('close', () => finish(false));
+    dlg?.addEventListener('cancel', () => finish(false));
+    void close;
+  });
+}
+
+export function askName(label, value = '') {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    openDialog(label, (close) => {
+      const input = h('input', { type: 'text', value, required: true });
+      setTimeout(() => { input.focus(); input.select(); }, 0);
+      return h('form', { onsubmit: (e) => { e.preventDefault(); finish(input.value.trim() || null); close(); } },
+        field('Name', input),
+        h('div', { class: 'dialog-foot' },
+          h('button', { type: 'button', onclick: () => { finish(null); close(); } }, 'Cancel'),
+          h('button', { type: 'submit', class: 'primary' }, 'Save')));
+    });
+    const dlg = document.querySelector('dialog:last-of-type');
+    dlg?.addEventListener('close', () => finish(null));
+    dlg?.addEventListener('cancel', () => finish(null));
+  });
+}

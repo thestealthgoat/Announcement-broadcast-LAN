@@ -1,4 +1,4 @@
-import { h, api, guard, field, openDialog } from '../lib.js';
+import { h, api, guard, field, openDialog, askConfirm } from '../lib.js';
 import { allowsList } from './roles.js';
 
 export async function usersView(main, ctx) {
@@ -61,7 +61,7 @@ export async function usersView(main, ctx) {
             type: 'button',
             class: 'danger-text left',
             onclick: () => guard(async () => {
-              if (!confirm(`Delete ${user.name}?`)) return;
+              if (!await askConfirm(`Delete ${user.name}?`)) return;
               await api.del(`/api/users/${user.id}`);
               close();
               refresh();

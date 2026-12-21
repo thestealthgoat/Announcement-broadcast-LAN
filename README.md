@@ -13,10 +13,9 @@ It runs on your local network only. There is no cloud service, account, or subsc
 
 See [TV setup](docs/TV-SETUP.md) for Fire TV, Samsung, and LG.
 
-The installers are not signed with a paid Apple or Microsoft certificate yet, so your computer warns you the first time:
+The Mac installers are signed with an Apple Developer ID and notarized by Apple, so they open without a warning.
 
-- **macOS:** open the `.pkg`. When macOS blocks it, go to **System Settings > Privacy & Security**, scroll down, choose **Open Anyway**, and confirm. Then run the installer.
-- **Windows:** choose **More info > Run anyway**.
+The Windows installer is not signed yet. When Windows warns you, choose **More info > Run anyway**.
 
 Allow incoming connections when your firewall asks, or TVs cannot connect.
 

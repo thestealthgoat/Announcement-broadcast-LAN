@@ -1,56 +1,77 @@
-import { h, api, guard, field, toast, ago } from '../lib.js';
+import { h, api, guard, field, toast, ago, openDialog, frame, status, askConfirm, askName } from '../lib.js';
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// Home: every TV as a picture of what it is showing right now, then the channels they play.
 export async function screensView(main, ctx) {
   const canManage = ctx.can('screens.manage');
   const info = await guard(() => api.get('/api/info'));
   const base = info?.urls[0] ?? location.origin;
-  const listEl = h('div', { class: 'list' });
-  const attentionEl = h('section', { class: 'card', hidden: true });
+  const subEl = h('div', { class: 'sub' });
+  const wallEl = h('div', { class: 'tv-wall' });
+  const chanHead = h('div', { class: 'section-head' }, h('h2', {}, 'Channels'), h('a', { href: '#/channels' }, 'All channels'));
+  const chanEl = h('div', { class: 'chan-row' });
   let channels = [];
 
-  const code = h('input', { type: 'text', inputmode: 'numeric', maxlength: 4, placeholder: '1234', required: true, 'aria-label': 'Code on the TV' });
-  const name = h('input', { type: 'text', placeholder: 'Gym Lobby TV' });
-  const channel = h('select', { required: true });
-
-  async function refresh() {
-    const [screens, chans] = await Promise.all([api.get('/api/screens'), api.get('/api/channels')]);
-    channels = chans;
-    const chosen = channel.value;
-    channel.replaceChildren(...channels.filter((c) => c.canAccess).map((c) => h('option', { value: c.id }, c.name)));
-    if (chosen) channel.value = chosen;
-
-    const missing = screens.filter((s) => s.needsAttention);
-    attentionEl.hidden = !canManage || !missing.length;
-    attentionEl.replaceChildren(
-      h('h2', {}, 'Needs attention'),
-      h('p', { class: 'muted small' }, 'These TVs have been offline for more than 5 minutes. Check that they are turned on and connected. If one is gone for good, remove it below.'),
-      ...missing.map((s) => h('div', { class: 'attention-row' },
-        h('span', { class: 'dot', 'aria-hidden': 'true' }),
-        h('span', { class: 'grow' }, h('strong', {}, s.name), s.channelName && ` on ${s.channelName}`),
-        h('span', { class: 'muted small' }, `last seen ${ago(s.lastSeen)}`),
-      )),
-    );
-
-    if (document.activeElement?.closest?.('.screen-row')) return;
-    listEl.replaceChildren(...(screens.length ? screens.map(row) : [
-      h('p', { class: 'muted' }, 'No TVs yet. Open the address above on a TV to add one.'),
-    ]));
+  function pairDialog(prefill = '') {
+    openDialog('Add a TV', (close) => {
+      const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: 4, placeholder: '1234', required: true, value: prefill });
+      const name = h('input', { type: 'text', placeholder: 'Gym lobby TV' });
+      const channel = h('select', { required: true },
+        channels.filter((c) => c.canAccess).map((c) => h('option', { value: c.id }, c.name)));
+      return h('form', {
+        onsubmit: (e) => {
+          e.preventDefault();
+          guard(async () => {
+            await api.post('/api/pair', { code: code.value.trim(), channelId: Number(channel.value), name: name.value });
+            close();
+            toast('TV set up. It starts playing in a moment.');
+          });
+        },
+      },
+        !prefill && h('p', { class: 'muted' }, 'On the TV, open ', h('strong', { class: 'code' }, `${base}/tv`), '. It shows a 4-digit code.'),
+        field('Code on the TV', code),
+        field('Channel to play', channel),
+        field('Name (optional)', name),
+        h('div', { class: 'dialog-foot' },
+          h('button', { type: 'button', onclick: close }, 'Cancel'),
+          h('button', { type: 'submit', class: 'primary' }, 'Set up TV')),
+      );
+    });
+    // The code is the thing most people type, unless it was filled in for them.
+    setTimeout(() => document.querySelector('dialog input')?.focus(), 0);
   }
 
-  function row(s) {
+  function tvCard(s, mediaById) {
     const canChange = canManage && (!s.channelId || channels.some((c) => c.id === s.channelId && c.canAccess));
-    const status = s.online
-      ? (s.pairCode ? `Waiting to pair (code ${s.pairCode})` : s.currentItem ? `Playing: ${s.currentItem}` : 'Online, nothing playing')
-      : `Offline, last seen ${ago(s.lastSeen)}`;
-    return h('div', { class: 'tile screen-row', style: 'flex-wrap:wrap' },
-      h('span', { class: `dot${s.online ? ' on' : ''}`, title: s.online ? 'Online' : 'Offline' }),
-      h('div', { class: 'grow', style: 'flex-basis:160px' },
-        h('div', { class: 'title' }, s.name),
-        h('div', { class: 'muted small' }, status),
-        s.storageFull && h('div', { class: 'small warn-text' }, 'Storage full on this TV'),
-        s.storageFull && h('div', { class: 'muted small' }, 'It streams instead of saving, so it may stop during a network drop.'),
+    if (s.online && s.pairCode) {
+      return h('article', { class: 'tv-card' },
+        h('div', { class: 'frame frame-code' }, h('div', {}, h('div', { class: 'cap' }, 'Code on this TV'), h('div', { class: 'big-code' }, s.pairCode))),
+        h('div', { class: 'tv-meta' },
+          h('div', { class: 'grow' }, h('div', { class: 'tv-name' }, 'New TV'), h('div', { class: 'muted' }, 'Not showing anything yet')),
+          canManage && h('button', { class: 'primary', onclick: () => pairDialog(s.pairCode) }, 'Set up')),
+      );
+    }
+    const media = s.currentMediaId ? mediaById.get(s.currentMediaId) : null;
+    const pic = s.online
+      ? frame(media ?? (s.currentItem ? { type: 'text', name: s.currentItem } : null), { label: s.currentItem ? `Now: ${s.currentItem}` : undefined, empty: s.channelId ? 'Nothing to show right now' : 'No channel chosen' })
+      : frame(null, { empty: `Offline · last seen ${ago(s.lastSeen)}` });
+    if (!s.online) pic.classList.add('off');
+    const st = !s.online
+      ? status(s.needsAttention ? 'warn' : 'off', s.needsAttention ? 'Offline, check it' : 'Offline')
+      : s.currentItem ? status('ok', 'Playing') : status('off', 'Idle');
+
+    return h('article', { class: 'tv-card' },
+      pic,
+      h('div', { class: 'tv-meta' },
+        h('div', { class: 'grow' },
+          h('div', { class: 'tv-name' }, s.name),
+          h('div', { class: 'muted' }, s.channelName ? `${s.channelName} channel` : 'No channel'),
+          s.storageFull && h('div', { class: 'small warn-text' }, 'Storage full on this TV. It streams instead, so it may stop during a network drop.'),
+        ),
+        st,
       ),
-      canChange ? [
+      canChange && h('div', { class: 'tv-actions' },
         h('select', {
           'aria-label': `Channel for ${s.name}`,
           onchange: (e) => guard(async () => {
@@ -64,48 +85,62 @@ export async function screensView(main, ctx) {
         h('button', {
           class: 'ghost',
           onclick: () => guard(async () => {
-            const next = prompt('Name this screen', s.name);
+            const next = await askName('Name this TV', s.name);
             if (next) await api.patch(`/api/screens/${s.id}`, { name: next });
           }),
         }, 'Rename'),
         h('button', {
           class: 'ghost danger-text',
           onclick: () => guard(async () => {
-            if (confirm(`Remove ${s.name}? If that TV is on, it will go back to showing a pairing code.`)) await api.del(`/api/screens/${s.id}`);
+            if (await askConfirm(`Remove ${s.name}? If that TV is on, it goes back to showing a pairing code.`)) await api.del(`/api/screens/${s.id}`);
           }),
         }, 'Remove'),
-      ] : h('span', { class: 'muted small' }, s.channelName ?? 'No channel'),
+      ),
     );
   }
 
+  function chanTile(c, mediaById) {
+    const media = c.coverMediaId ? mediaById.get(c.coverMediaId) : null;
+    return h('a', { class: 'chan-tile', href: `#/channels/${c.id}` },
+      frame(media, { empty: 'Empty' }),
+      h('div', { class: 'grow' }, h('div', { class: 'title' }, c.name),
+        h('div', { class: 'muted small' }, `${plural(c.itemCount, 'item')} · ${c.screenCount ? plural(c.screenCount, 'TV') : 'No TVs'}`)),
+    );
+  }
+
+  async function refresh() {
+    const [screens, chans, media] = await Promise.all([api.get('/api/screens'), api.get('/api/channels'), api.get('/api/media')]);
+    channels = chans;
+    const mediaById = new Map(media.map((m) => [m.id, m]));
+    const waiting = screens.filter((s) => s.online && s.pairCode).length;
+    const playing = screens.filter((s) => s.online && !s.pairCode && s.currentItem).length;
+    const offline = screens.filter((s) => !s.online).length;
+    subEl.textContent = screens.length
+      ? [plural(screens.length - waiting, 'TV'), `${playing} playing`, offline && `${offline} offline`, waiting && `${waiting} waiting to be set up`].filter(Boolean).join(' · ')
+      : '';
+
+    if (!(document.activeElement?.tagName === 'SELECT' && document.activeElement.closest('.tv-card'))) {
+      wallEl.replaceChildren(...(screens.length ? screens.map((s) => tvCard(s, mediaById)) : [
+        h('div', { class: 'empty-state' },
+          h('h2', {}, 'No TVs yet'),
+          h('p', { class: 'muted' }, 'On a TV, open ', h('strong', { class: 'code' }, `${base}/tv`), '. It shows a code you enter here.'),
+          canManage && h('button', { class: 'primary', onclick: () => pairDialog() }, 'Add a TV')),
+      ]));
+    }
+    const visible = channels.filter((c) => c.canAdd || c.canEdit || c.canManage);
+    chanHead.hidden = !visible.length;
+    chanEl.replaceChildren(...visible.map((c) => chanTile(c, mediaById)));
+  }
+
   main.replaceChildren(
-    h('div', { class: 'page-head' }, h('h1', {}, 'Screens'),
-      ctx.can('library.upload') && h('div', { class: 'actions' }, h('a', { class: 'btn primary', href: '#/upload' }, 'Upload'))),
-    canManage && h('section', { class: 'card' },
-      h('h2', {}, 'Add a TV'),
-      h('p', {}, 'On the TV, open ', h('strong', { class: 'code' }, `${base}/tv`), ' and enter the 4-digit code it shows.'),
-      h('form', {
-        class: 'row',
-        onsubmit: (e) => {
-          e.preventDefault();
-          guard(async () => {
-            await api.post('/api/pair', { code: code.value, channelId: Number(channel.value), name: name.value });
-            toast('TV paired.');
-            code.value = '';
-            name.value = '';
-          });
-        },
-      },
-        field('Code on the TV', code),
-        field('Channel', channel),
-        field('Name (optional)', name),
-        h('button', { type: 'submit', class: 'primary' }, 'Pair'),
-      ),
-    ),
-    attentionEl,
-    h('section', {}, listEl),
+    h('div', { class: 'page-head one' },
+      h('div', {}, h('h1', {}, 'Screens'), subEl),
+      canManage && h('button', { class: 'primary', onclick: () => pairDialog() }, 'Add a TV')),
+    wallEl,
+    chanHead,
+    chanEl,
   );
   await refresh();
 
-  return { refresh: (scopes) => (scopes.includes('screens') || scopes.includes('channels')) && guard(refresh) };
+  return { refresh: (scopes) => (scopes.includes('screens') || scopes.includes('channels') || scopes.includes('media')) && guard(refresh) };
 }
