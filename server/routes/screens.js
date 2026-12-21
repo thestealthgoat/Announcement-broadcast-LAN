@@ -24,6 +24,7 @@ export default async function screenRoutes(app, { db, hub, ops }) {
       id: s.id, name: s.name, channelId: s.channel_id, channelName: s.channel_name, channelSlug: s.channel_slug,
       pairCode: s.pair_code, online: hub.isOnline(s.id), lastSeen: s.last_seen,
       currentItem: hub.isOnline(s.id) ? s.current_item : null,
+      currentMediaId: hub.isOnline(s.id) ? hub.currentMediaOf(s.id) : null,
       needsAttention: attention.has(s.id), storageFull: hub.isCacheFull(s.id),
     }));
   });

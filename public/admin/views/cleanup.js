@@ -70,7 +70,7 @@ export async function cleanupView(main) {
   }
 
   main.replaceChildren(
-    h('div', { class: 'page-head' }, h('div', {}, h('a', { href: '#/library', class: 'small' }, '‹ Library'), h('h1', {}, 'Clean up'))),
+    h('div', { class: 'page-head' }, h('div', {}, h('a', { href: '#/library', class: 'crumb' }, 'Library'), h('h1', {}, 'Clean up'))),
     totalEl,
     h('p', { class: 'muted small' }, 'Oldest first. Live feeds and anything still processing are never listed. Nothing is deleted until you confirm.'),
     listEl,

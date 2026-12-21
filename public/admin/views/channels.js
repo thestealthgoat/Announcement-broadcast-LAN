@@ -1,21 +1,22 @@
-import { h, api, guard, field, checkbox, toast, openDialog, thumb, TYPE_LABEL } from '../lib.js';
+import { h, api, guard, field, checkbox, toast, openDialog, thumb, frame, status, TYPE_LABEL, askConfirm, askName } from '../lib.js';
 import { transitionSettings } from './transitionSettings.js';
 
 export async function channelsView(main, ctx) {
-  const listEl = h('div', { class: 'list' });
+  const listEl = h('div', { class: 'chan-row' });
 
   async function refresh() {
-    const channels = await api.get('/api/channels');
+    const [channels, media] = await Promise.all([api.get('/api/channels'), api.get('/api/media')]);
+    const mediaById = new Map(media.map((m) => [m.id, m]));
     const visible = channels.filter((c) => c.canAdd || c.canEdit || c.canManage);
     listEl.replaceChildren(...(visible.length
-      ? visible.map((c) => h('a', { class: 'tile', href: `#/channels/${c.id}` },
+      ? visible.map((c) => h('a', { class: 'chan-tile big', href: `#/channels/${c.id}` },
+          frame(c.coverMediaId ? mediaById.get(c.coverMediaId) : null, { empty: 'Empty' }),
           h('div', { class: 'grow' },
             h('div', { class: 'title' }, c.name),
-            h('div', { class: 'muted small' }, `${c.itemCount} item${c.itemCount === 1 ? '' : 's'}, ${c.screenCount} TV${c.screenCount === 1 ? '' : 's'}`),
+            h('div', { class: 'muted small' }, `${c.itemCount} item${c.itemCount === 1 ? '' : 's'} · ${c.screenCount ? `${c.screenCount} TV${c.screenCount === 1 ? '' : 's'}` : 'No TVs'}`),
           ),
-          h('span', { class: 'muted' }, '›'),
         ))
-      : [h('p', { class: 'muted' }, 'You are not assigned to any channels yet. Ask your admin.')]));
+      : [h('div', { class: 'empty-state' }, h('h2', {}, 'No channels for you yet'), h('p', { class: 'muted' }, 'Ask your admin to give you a channel.'))]));
   }
 
   main.replaceChildren(
@@ -70,8 +71,10 @@ export async function channelView(main, ctx, id) {
   }
   const info = await guard(() => api.get('/api/info'));
   const tvUrl = `${info?.urls[0] ?? location.origin}/play/${channel.slug}`;
-  const listEl = h('div', { class: 'list', style: 'margin-top:12px' });
-  const open = new Set();
+  const listEl = h('div', { class: 'strip', role: 'list', 'aria-label': 'Playlist, in play order' });
+  const inspectorEl = h('aside', { class: 'panel inspector', 'aria-label': 'Details' });
+  const stripHead = h('div', { class: 'panel-head' });
+  let selectedId = null;
   let dragging = false;
   let items = [];
   // Times waiting for their other half. They can only be saved as a pair, and a refresh must not lose them.
@@ -88,7 +91,7 @@ export async function channelView(main, ctx, id) {
       return;
     }
     Object.assign(item, updated);
-    listEl.querySelector(`[data-id="${item.id}"] [data-status]`)?.replaceWith(statusLine(item));
+    for (const el of main.querySelectorAll(`[data-status="${item.id}"]`)) el.replaceWith(statusLine(item));
   }
 
   function scheduleSection(item) {
@@ -171,7 +174,7 @@ export async function channelView(main, ctx, id) {
       : m.status === 'failed'
         ? (m.error ?? 'Failed')
         : [TYPE_LABEL[m.type], m.pages ? `${m.pages} pages` : null, m.type === 'video' && !item.duration ? formatDuration(m.duration) : item.duration ? `${item.duration}s` : null, item.audio ? 'sound on' : null, !item.enabled ? 'hidden' : null].filter(Boolean).join(' · ');
-    return h('div', { class: `small ${m.status === 'failed' ? 'err' : 'muted'}`, 'data-status': '' },
+    return h('div', { class: `small ${m.status === 'failed' ? 'err' : 'muted'}`, 'data-status': item.id },
       text, ' ',
       m.status === 'ready' && item.enabled && h('span', { class: `sched sched-${item.scheduleStatus}` }, STATUS_LABEL[item.scheduleStatus]),
     );
@@ -217,42 +220,92 @@ export async function channelView(main, ctx, id) {
         onclick: () => guard(async () => {
           await api.del(`/api/playlist-items/${item.id}`);
           toast('Removed from channel. It is still in the library.');
+          selectedId = null;
           refresh();
         }),
       }, 'Remove from channel'),
     );
   }
 
-  function row(item) {
+  async function move(item, step) {
+    const ids = items.map((i) => i.id);
+    const at = ids.indexOf(item.id);
+    const to = at + step;
+    if (to < 0 || to >= ids.length) return;
+    [ids[at], ids[to]] = [ids[to], ids[at]];
+    const fresh = await guard(() => api.put(`/api/channels/${id}/order`, { ids }));
+    if (fresh) items = fresh;
+    render();
+    listEl.querySelector(`[data-id="${item.id}"]`)?.focus();
+  }
+
+  function clip(item) {
     const m = item.media;
-    const expanded = open.has(item.id);
-    return h('div', { class: `pl-item${item.enabled ? '' : ' off'}`, 'data-id': item.id },
-      h('div', { class: 'tile' },
-        channel.canEdit && h('span', { class: 'handle', 'aria-label': 'Drag to reorder', title: 'Drag to reorder' }, '⠿'),
-        thumb(m),
-        h('div', { class: 'grow' }, h('div', { class: 'title' }, m.name), statusLine(item)),
-        channel.canEdit && h('button', {
-          class: 'ghost',
-          'aria-expanded': String(expanded),
-          onclick: () => {
-            if (expanded) open.delete(item.id);
-            else open.add(item.id);
-            render();
-          },
-        }, expanded ? 'Close' : 'Edit'),
-      ),
-      expanded && settings(item),
+    const chosen = item.id === selectedId;
+    return h('div', {
+      class: `clip${chosen ? ' on' : ''}${item.enabled ? '' : ' off'}`,
+      'data-id': item.id,
+      role: 'listitem',
+      tabindex: 0,
+      'aria-current': chosen ? 'true' : undefined,
+      'aria-label': `${m.name}${chosen ? ', selected' : ''}`,
+      onclick: () => select(item.id),
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(item.id); }
+        if (channel.canEdit && e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); move(item, -1); }
+        if (channel.canEdit && e.altKey && e.key === 'ArrowRight') { e.preventDefault(); move(item, 1); }
+      },
+    },
+      frame(m),
+      h('div', { class: 'clip-label' }, h('span', { class: 'clip-name' }, m.name), h('span', { class: 'muted' }, item.duration ? `${item.duration}s` : m.type === 'video' ? formatDuration(m.duration) : '')),
+      statusLine(item),
+    );
+  }
+
+  function select(itemId) {
+    selectedId = selectedId === itemId ? null : itemId;
+    render();
+  }
+
+  function inspector() {
+    const item = items.find((i) => i.id === selectedId);
+    if (!item) {
+      inspectorEl.replaceChildren(
+        h('div', { class: 'panel-head' }, 'Channel'),
+        h('div', { class: 'panel-body' },
+          h('div', { class: 'kv-block' }, h('div', { class: 'cap' }, 'TV address'), h('div', { class: 'code' }, tvUrl)),
+          items.length > 0 && h('p', { class: 'muted small' }, channel.canEdit ? 'Choose an item in the playlist to change its timing, schedule or transition.' : 'Choose an item in the playlist to see its details.'),
+          channelDefaults),
+      );
+      return;
+    }
+    inspectorEl.replaceChildren(
+      h('div', { class: 'panel-head' }, h('span', { class: 'clip-name' }, item.media.name), h('button', { class: 'ghost small-btn', onclick: () => select(item.id) }, 'Done')),
+      h('div', { class: 'panel-body' },
+        statusLine(item),
+        channel.canEdit && items.length > 1 && h('div', { class: 'move-row' },
+          h('button', { disabled: items[0].id === item.id, onclick: () => move(item, -1) }, 'Move left'),
+          h('button', { disabled: items.at(-1).id === item.id, onclick: () => move(item, 1) }, 'Move right')),
+        channel.canEdit ? settings(item) : null),
     );
   }
 
   function render() {
-    listEl.replaceChildren(...(items.length ? items.map(row) : [
-      h('div', { class: 'card muted' }, 'This channel is empty. Add something from the library or upload a new file.'),
-    ]));
+    const total = items.filter((i) => i.enabled).reduce((sum, i) => sum + (i.duration ?? (i.media.type === 'video' ? i.media.duration ?? 0 : 10)), 0);
+    stripHead.replaceChildren(
+      h('span', {}, `Playlist · ${items.length} item${items.length === 1 ? '' : 's'}${items.length ? ` · ${formatDuration(Math.round(total)) || '0s'} loop` : ''}`),
+      channel.canEdit && items.length > 1 && h('span', { class: 'muted' }, 'Drag to reorder'),
+    );
+    listEl.replaceChildren(...(items.length ? items.map(clip) : [
+      h('div', { class: 'strip-empty' }, h('p', { class: 'muted' }, 'This channel is empty. Add something from the library, or upload a new file.'),
+        channel.canAdd && h('button', { class: 'primary', onclick: addFromLibrary }, 'Add from library')),
+    ]), ...(items.length && channel.canAdd ? [h('button', { class: 'clip-add', onclick: addFromLibrary }, 'Add from library')] : []));
+    if (!inspectorEl.contains(document.activeElement) || document.activeElement.tagName === 'BUTTON') inspector();
   }
 
   async function refresh() {
-    if (dragging || listEl.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return;
+    const typing = inspectorEl.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON';
+    if (dragging || typing) return;
     items = await api.get(`/api/channels/${id}/items`);
     render();
     if (channelDefaults) {
@@ -269,7 +322,7 @@ export async function channelView(main, ctx, id) {
       const item = items.find((i) => i.id === f.id);
       if (!item || item.scheduleStatus === f.scheduleStatus) continue;
       item.scheduleStatus = f.scheduleStatus;
-      listEl.querySelector(`[data-id="${item.id}"] [data-status]`)?.replaceWith(statusLine(item));
+      for (const el of main.querySelectorAll(`[data-status="${item.id}"]`)) el.replaceWith(statusLine(item));
     }
   }
 
@@ -306,56 +359,61 @@ export async function channelView(main, ctx, id) {
     },
   });
 
-  const frame = h('iframe', { src: `/play/${channel.slug}?preview=1`, title: `Live preview of ${channel.name}` });
-  const previewBox = h('div', { class: 'preview' }, frame);
+  const previewFrame = h('iframe', { src: `/play/${channel.slug}?preview=1`, title: `Live preview of ${channel.name}` });
+  const previewBox = h('div', { class: 'preview' }, previewFrame);
   const scale = () => {
-    frame.style.transform = `scale(${previewBox.clientWidth / 1280})`;
+    previewFrame.style.transform = `scale(${previewBox.clientWidth / 1280})`;
   };
   const observer = new ResizeObserver(scale);
   observer.observe(previewBox);
 
+  const onTvs = h('span', {});
+  const showTvs = (n) => onTvs.replaceChildren(n ? status('ok', `On ${n} TV${n === 1 ? '' : 's'}`) : status('off', 'Not on any TV yet'));
+  showTvs(channel.screenCount);
+
   main.replaceChildren(
     h('div', { class: 'page-head' },
-      h('div', {}, h('a', { href: '#/channels', class: 'small' }, '‹ Channels'), h('h1', {}, channel.name)),
-      channel.canManage && h('div', { class: 'actions' },
-        h('button', {
+      h('div', {}, h('a', { href: '#/channels', class: 'crumb' }, 'Channels'), h('h1', {}, channel.name)),
+      h('div', { class: 'actions' },
+        channel.canManage && h('button', {
+          class: 'ghost',
           onclick: () => guard(async () => {
-            const next = prompt('Channel name', channel.name);
+            const next = await askName('Channel name', channel.name);
             if (next) {
               await api.patch(`/api/channels/${id}`, { name: next });
               location.reload();
             }
           }),
         }, 'Rename'),
-        h('button', {
-          class: 'danger-text',
+        channel.canManage && h('button', {
+          class: 'ghost danger-text',
           onclick: () => guard(async () => {
-            if (confirm(`Delete ${channel.name}? TVs on this channel will go back to showing a pairing code. Library items stay.`)) {
+            if (await askConfirm(`Delete ${channel.name}? TVs on this channel will go back to showing a pairing code. Library items stay.`)) {
               await api.del(`/api/channels/${id}`);
               location.hash = '#/channels';
             }
           }),
-        }, 'Delete'),
+        }, 'Delete channel'),
+        channel.canAdd && ctx.can('library.upload') && h('a', { class: 'btn', href: `#/upload?channel=${id}` }, 'Upload'),
+        channel.canAdd && h('button', { class: 'primary', onclick: addFromLibrary }, 'Add from library'),
       ),
     ),
-    h('section', { class: 'card' },
-      h('h2', {}, 'Live preview'),
-      previewBox,
-      h('p', { class: 'muted small', style: 'margin:.6rem 0 0' }, 'TV address: ', h('span', { class: 'code' }, tvUrl)),
+    h('div', { class: 'editor' },
+      h('section', { class: 'panel viewer' },
+        h('div', { class: 'panel-head' }, h('span', {}, 'Live preview'), onTvs),
+        h('div', { class: 'panel-body' }, previewBox)),
+      h('section', { class: 'panel playlist' }, stripHead, listEl),
+      inspectorEl,
     ),
-    channelDefaults && h('section', { class: 'card' }, channelDefaults),
-    h('div', { class: 'actions' },
-      channel.canAdd && h('button', { class: 'primary', onclick: addFromLibrary }, 'Add from library'),
-      channel.canAdd && ctx.can('library.upload') && h('a', { class: 'btn', href: `#/upload?channel=${id}` }, 'Upload to this channel'),
-    ),
-    listEl,
   );
 
   await refresh();
   const statusTimer = setInterval(() => refreshStatuses().catch(() => {}), STATUS_REFRESH_MS);
   const sortable = channel.canEdit && window.Sortable.create(listEl, {
-    handle: '.handle',
+    draggable: '.clip',
     animation: 150,
+    delay: 150,
+    delayOnTouchOnly: true,
     onStart: () => { dragging = true; },
     onEnd: () => {
       dragging = false;
@@ -367,7 +425,10 @@ export async function channelView(main, ctx, id) {
   });
 
   return {
-    refresh: (s) => (s.includes('channels') || s.includes('media')) && guard(refresh),
+    refresh: (s) => {
+      if (s.includes('screens')) guard(async () => showTvs((await api.get('/api/channels')).find((c) => c.id === id)?.screenCount ?? 0));
+      return (s.includes('channels') || s.includes('media')) && guard(refresh);
+    },
     destroy: () => {
       clearInterval(statusTimer);
       if (sortable) sortable.destroy();

@@ -233,7 +233,9 @@ export function createHub(db, log, isAvailable = () => true) {
     const item = typeof msg.item === 'string' ? msg.item.slice(0, 200) : null;
     db.run('UPDATE screens SET last_seen = ?, current_item = ? WHERE id = ?', Date.now(), item, conn.deviceId);
     const cacheFull = msg.cacheFull === true;
-    if (item !== conn.item || cacheFull !== conn.cacheFull) adminRefresh('screens');
+    const mediaId = typeof msg.mediaId === 'string' ? msg.mediaId.slice(0, 64) : null;
+    if (item !== conn.item || mediaId !== conn.mediaId || cacheFull !== conn.cacheFull) adminRefresh('screens');
+    conn.mediaId = mediaId;
     conn.item = item;
     conn.cacheFull = cacheFull;
   }
@@ -301,6 +303,7 @@ export function createHub(db, log, isAvailable = () => true) {
     addPlayer, addAdmin, pushChannel, pushAll, pushMedia, adminRefresh, assignScreen,
     activeOverrides, overrideChannelIds, scheduleOverrideExpiry,
     isOnline: (deviceId) => [...players].some((p) => p.deviceId === deviceId),
+    currentMediaOf: (deviceId) => [...players].find((p) => p.deviceId === deviceId && p.mediaId)?.mediaId ?? null,
     isCacheFull: (deviceId) => [...players].some((p) => p.deviceId === deviceId && p.cacheFull),
     closeAll() {
       clearInterval(ticker);

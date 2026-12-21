@@ -1,4 +1,4 @@
-import { h, api, guard, field, toast, openDialog, thumb, TYPE_LABEL } from '../lib.js';
+import { h, api, guard, field, toast, openDialog, thumb, TYPE_LABEL, askConfirm, askName } from '../lib.js';
 import { deleteFlow, showResult, usageText } from './libraryActions.js';
 import { createDesigner, loadDesignerData } from '../designer.js';
 import { createWebPreview } from './webPreview.js';
@@ -329,7 +329,7 @@ export async function libraryView(main, ctx) {
           h('button', {
             type: 'button',
             onclick: () => guard(async () => {
-              const next = prompt('New name', r.name);
+              const next = await askName('New name', r.name);
               if (!next) return;
               await api.patch(`${route}/${r.id}`, { name: next });
               await draw();
@@ -339,7 +339,7 @@ export async function libraryView(main, ctx) {
             type: 'button',
             class: 'danger-text',
             onclick: () => guard(async () => {
-              if (!confirm(`Delete ${r.name}? ${afterDelete}`)) return;
+              if (!await askConfirm(`Delete ${r.name}? ${afterDelete}`)) return;
               await api.del(`${route}/${r.id}`);
               await draw();
             }),
@@ -472,11 +472,11 @@ export async function libraryView(main, ctx) {
   main.replaceChildren(
     h('div', { class: 'page-head' }, h('h1', {}, 'Library'),
       h('div', { class: 'actions' },
+        canOrganize && h('button', { class: 'ghost', onclick: organizeDialog }, 'Folders and tags'),
+        canTouchItems && h('a', { class: 'btn ghost', href: '#/library/cleanup' }, 'Clean up'),
+        ctx.can('library.upload') && h('button', { onclick: urlDialog }, 'Add web page'),
+        ctx.can('library.upload') && h('button', { onclick: () => guard(textDialog) }, 'New text slide'),
         ctx.can('library.upload') && h('a', { class: 'btn primary', href: '#/upload' }, 'Upload'),
-        ctx.can('library.upload') && h('button', { onclick: () => guard(textDialog) }, 'Text'),
-        ctx.can('library.upload') && h('button', { onclick: urlDialog }, 'Web page'),
-        canOrganize && h('button', { onclick: organizeDialog }, 'Folders and tags'),
-        canTouchItems && h('a', { class: 'btn', href: '#/library/cleanup' }, 'Clean up'),
       )),
     h('div', { style: 'margin-bottom:8px' }, searchEl),
     // Folded on a phone, so the items come first.

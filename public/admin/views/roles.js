@@ -1,4 +1,4 @@
-import { h, api, guard, field, openDialog } from '../lib.js';
+import { h, api, guard, field, openDialog, askConfirm } from '../lib.js';
 
 // What a role allows, in the order and wording of the server's permission list.
 export function allowsList(catalog, permissions) {
@@ -54,7 +54,7 @@ export async function rolesView(main, ctx) {
             type: 'button',
             class: 'danger-text left',
             onclick: () => guard(async () => {
-              if (!confirm(`Delete the ${role.name} role?`)) return;
+              if (!await askConfirm(`Delete the ${role.name} role?`)) return;
               await api.del(`/api/roles/${role.id}`);
               close();
               refresh();
@@ -90,7 +90,7 @@ export async function rolesView(main, ctx) {
 
   main.replaceChildren(
     h('div', { class: 'page-head' },
-      h('div', {}, h('a', { href: '#/users', class: 'small' }, '‹ Users'), h('h1', {}, 'Roles')),
+      h('div', {}, h('a', { href: '#/users', class: 'crumb' }, 'Users'), h('h1', {}, 'Roles')),
       h('button', { class: 'primary', onclick: () => editDialog(null) }, 'New role'),
     ),
     h('p', { class: 'muted' }, 'A role is a set of things someone is allowed to do. Choose one for each person under Users.'),

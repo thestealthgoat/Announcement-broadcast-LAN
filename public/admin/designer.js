@@ -1,7 +1,7 @@
 // The announcement designer, shared by the text announcement dialogs and the Override page.
 // Its preview is a TV-sized frame running the player's own stylesheet and slide-render.js,
 // scaled down to fit, so it shows what a TV shows.
-import { h, api, guard, field, checkbox, toast } from './lib.js';
+import { h, api, guard, field, checkbox, toast, askConfirm } from './lib.js';
 
 const SIZE_LABEL = { small: 'Small', medium: 'Medium', large: 'Large', huge: 'Extra large' };
 const LOGO_LABEL = { 'bottom-left': 'Bottom left', 'bottom-right': 'Bottom right', 'top-left': 'Top left', 'top-right': 'Top right', hidden: 'Hidden' };
@@ -263,7 +263,7 @@ export function createDesigner({ data, initial = null, getText, canManage = fals
             type: 'button',
             class: 'danger-text',
             onclick: () => guard(async () => {
-              if (!confirm(`Delete the template ${t.name}? Announcements already using its look stay as they are.`)) return;
+              if (!await askConfirm(`Delete the template ${t.name}? Announcements already using its look stay as they are.`)) return;
               await api.del(`/api/slide-templates/${t.id}`);
               await reloadTemplates();
             }),

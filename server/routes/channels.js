@@ -85,10 +85,11 @@ export default async function channelRoutes(app, { db, hub }) {
   app.get('/api/channels', { preHandler: requireUser }, async (req) =>
     db.all(
       `SELECT c.*, (SELECT COUNT(*) FROM playlist_items p WHERE p.channel_id = c.id) AS item_count,
-              (SELECT COUNT(*) FROM screens s WHERE s.channel_id = c.id) AS screen_count
+              (SELECT COUNT(*) FROM screens s WHERE s.channel_id = c.id) AS screen_count,
+              (SELECT p.media_id FROM playlist_items p WHERE p.channel_id = c.id ORDER BY p.position, p.id LIMIT 1) AS cover_media_id
        FROM channels c ORDER BY c.name COLLATE NOCASE`,
     ).map((c) => ({
-      id: c.id, slug: c.slug, name: c.name, itemCount: c.item_count, screenCount: c.screen_count,
+      id: c.id, slug: c.slug, name: c.name, itemCount: c.item_count, screenCount: c.screen_count, coverMediaId: c.cover_media_id,
       defaultTransitionStyle: c.default_transition_style,
       defaultTransitionSpeed: speedName(c.default_transition_ms),
       canAccess: canAccessChannel(req.user, c.id),

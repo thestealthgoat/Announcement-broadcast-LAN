@@ -863,7 +863,7 @@
 
   function heartbeat() {
     if (isPreview || !ws || ws.readyState !== 1) return;
-    ws.send(JSON.stringify({ type: 'hb', item: current ? current.slide.name : null, cacheFull: MediaCache.isFull() }));
+    ws.send(JSON.stringify({ type: 'hb', item: current ? current.slide.name : null, mediaId: current ? current.slide.mediaId || null : null, cacheFull: MediaCache.isFull() }));
   }
 
   // ---------- fullscreen ----------

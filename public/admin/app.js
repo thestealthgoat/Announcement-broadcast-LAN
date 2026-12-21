@@ -18,7 +18,8 @@ const ICONS = {
   screens: 'M3 5h18v11H3zM8 20h8M12 16v4',
   channels: 'M4 6h16M4 12h16M4 18h10',
   library: 'M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4M9 9h.01',
-  override: 'M12 3 2 20h20L12 3zM12 10v4M12 17h.01',
+  override: 'M4 10v4h3l6 4V6L7 10H4zM17 9a4 4 0 0 1 0 6',
+  more: 'M5 12h.5M12 12h.5M19 12h.5',
   live: 'M3 7h13v10H3zM16 11l5-3v8l-5-3',
   users: 'M16 20v-1a4 4 0 0 0-8 0v1M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
@@ -29,23 +30,32 @@ const showView = createViewSlot(ctx);
 let socket = null;
 const usesChannels = () => ['channels.add', 'channels.edit', 'channels.manage'].some(ctx.can);
 
-function navItems() {
+// Grouped: everyday work, the rare all-TVs action, then admin. On phones only the first
+// group shows as tabs, and the rest sit behind More.
+function navGroups() {
   return [
-    ['#/', 'Screens', ICONS.screens],
-    usesChannels() && ['#/channels', 'Channels', ICONS.channels],
-    ['#/library', 'Library', ICONS.library],
-    ctx.can('overrides.push') && ['#/override', 'Override', ICONS.override],
-    ctx.can('live.manage') && ['#/live', 'Live Feeds', ICONS.live],
-    ctx.can('users.manage') && ['#/users', 'Users', ICONS.users],
-    ['#/settings', 'Settings', ICONS.settings],
-  ].filter(Boolean);
+    [
+      ['#/', 'Screens', ICONS.screens],
+      usesChannels() && ['#/channels', 'Channels', ICONS.channels],
+      ['#/library', 'Library', ICONS.library],
+      ctx.can('live.manage') && ['#/live', 'Live feeds', ICONS.live, true],
+    ].filter(Boolean),
+    [ctx.can('overrides.push') && ['#/override', 'Override', ICONS.override, true]].filter(Boolean),
+    [
+      ctx.can('users.manage') && ['#/users', 'Users', ICONS.users, true],
+      ['#/settings', 'Settings', ICONS.settings, true],
+    ].filter(Boolean),
+  ].filter((g) => g.length);
 }
+
+export const moreItems = () => navGroups().flat().filter((item) => item[3]);
 
 function isActive(hash, current) {
   if (hash === '#/') return current === '#/' || current === '';
   return current.startsWith(hash)
     || (hash === '#/library' && current.startsWith('#/upload'))
-    || (hash === '#/users' && current.startsWith('#/roles'));
+    || (hash === '#/users' && current.startsWith('#/roles'))
+    || (hash === '#/more' && moreItems().some(([href]) => current.startsWith(href)));
 }
 
 function route() {
@@ -66,6 +76,7 @@ function route() {
     case 'roles': return ctx.can('users.manage') ? rolesView : screensView;
     case 'live': return ctx.can('live.manage') ? liveView : screensView;
     case 'settings': return settingsView;
+    case 'more': return moreView;
     default: return screensView;
   }
 }
@@ -120,20 +131,38 @@ async function renderNotices() {
   }
 }
 
+function moreView(main) {
+  main.replaceChildren(
+    h('div', { class: 'page-head' }, h('h1', {}, 'More')),
+    h('div', { class: 'list' }, moreItems().map(([href, label, icon]) => h('a', { class: 'tile more-row', href }, svg(icon), h('span', { class: 'grow title' }, label), h('span', { class: 'muted', 'aria-hidden': 'true' }, '›')))),
+  );
+  return null;
+}
+
+const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+
 function renderShell() {
   const current = location.hash || '#/';
   const { logo, orgName } = ctx.branding;
+  const link = ([href, label, icon, phoneHide]) => h('a', {
+    href,
+    class: [isActive(href, current) ? 'active' : '', phoneHide ? 'phone-hide' : ''].join(' ').trim(),
+    'aria-current': isActive(href, current) ? 'page' : undefined,
+  }, svg(icon), h('span', {}, label),
+    href === '#/' && h('span', { class: 'nav-badge', id: 'screens-badge', hidden: true }));
+  const groups = navGroups();
+  const more = moreItems();
   root.replaceChildren(
     h('div', { class: 'shell' },
       h('nav', { class: 'nav', 'aria-label': 'Main' },
-        h('div', { class: 'brand' }, logo && h('img', { src: logo, alt: '' }), h('span', {}, orgName)),
-        navItems().map(([href, label, icon]) => h('a', {
-          href,
-          class: isActive(href, current) ? 'active' : '',
-          'aria-current': isActive(href, current) ? 'page' : undefined,
-        }, svg(icon), h('span', {}, label),
-          href === '#/' && h('span', { class: 'nav-badge', id: 'screens-badge', hidden: true }))),
-        h('div', { class: 'nav-foot' }, ctx.me.name),
+        h('div', { class: 'brand' }, logo ? h('img', { src: logo, alt: '' }) : h('span', { class: 'mono-mark', 'aria-hidden': 'true' }, initials(orgName)), h('span', {}, orgName)),
+        groups.map((g, i) => [i > 0 && h('div', { class: 'nav-gap', 'aria-hidden': 'true' }), g.map(link)]),
+        more.length > 0 && h('a', {
+          href: '#/more',
+          class: `more-tab${isActive('#/more', current) ? ' active' : ''}`,
+          'aria-current': isActive('#/more', current) ? 'page' : undefined,
+        }, svg(ICONS.more), h('span', {}, 'More')),
+        h('div', { class: 'nav-foot' }, h('span', {}, ctx.me.name), h('a', { href: '#/settings' }, 'Account')),
       ),
       h('div', { style: 'flex:1;min-width:0' },
         h('div', { id: 'banner' }),
@@ -179,8 +208,10 @@ function connectSocket() {
   socket.onclose = () => setTimeout(connectSocket, 2000);
 }
 
+// The organization's colors are for the TVs. The admin keeps its own accent, so its text
+// and focus rings always pass contrast whatever colors an organization picks.
 function applyAccent() {
-  document.documentElement.style.setProperty('--accent', ctx.branding.accentColor);
+  document.documentElement.style.setProperty('--brand-accent', ctx.branding.accentColor);
 }
 
 async function refreshBranding() {

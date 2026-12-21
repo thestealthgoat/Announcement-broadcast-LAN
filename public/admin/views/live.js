@@ -1,4 +1,4 @@
-import { h, api, guard, field, openDialog } from '../lib.js';
+import { h, api, guard, field, openDialog, askConfirm } from '../lib.js';
 
 const STATUS = {
   live: 'On air',
@@ -121,7 +121,7 @@ export async function liveView(main) {
             type: 'button',
             class: 'danger-text left',
             onclick: () => guard(async () => {
-              if (!confirm(`Delete ${feed.name}? It will come off every channel.`)) return;
+              if (!await askConfirm(`Delete ${feed.name}? It will come off every channel.`)) return;
               await api.del(`/api/media/${feed.id}`);
               close();
               refresh();
@@ -135,7 +135,7 @@ export async function liveView(main) {
   }
 
   main.replaceChildren(
-    h('div', { class: 'page-head' }, h('h1', {}, 'Live Feeds'),
+    h('div', { class: 'page-head' }, h('h1', {}, 'Live feeds'),
       h('button', { class: 'primary', onclick: () => guard(() => dialog(null)) }, 'New live feed')),
     h('p', { class: 'muted' }, 'A live feed appears in the Library, so anyone can add it to their channels. It only shows on TVs while it is on air.'),
     h('div', { class: 'card', role: 'note' },
